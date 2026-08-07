@@ -9,12 +9,13 @@ export class FluidSimulation {
     this._setupScene();
     this._setupTargets();
     this._setupMaterials();
+    this._clearTargets();
     this._setupInput();
     this._loop();
   }
 
   _setupRenderer(canvas) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: false });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setSize(innerWidth, innerHeight);
     this.dpr = this.renderer.getPixelRatio();
@@ -116,26 +117,56 @@ export class FluidSimulation {
     };
   }
 
+  _clearTargets() {
+    const clear = (rt) => {
+      this._set(this.material.clear, { uTexture: rt.texture, value: 0 });
+      this._pass(this.material.clear, rt);
+    };
+    clear(this.velocity.read);
+    clear(this.velocity.write);
+    clear(this.dye.read);
+    clear(this.dye.write);
+    clear(this.pressure.read);
+    clear(this.pressure.write);
+  }
+
   _setupInput() {
-    this.mouse = { x: 0, y: 0, velocityX: 0, velocityY: 0, moved: false };
+    this.mouse = { x: 0, y: 0, velocityX: 0, velocityY: 0, moved: false, firstMove: true };
     const onMove = (x, y) => {
-      this.mouse.velocityX =
-        (x * this.dpr - this.mouse.x) * this.config.forceStrength;
-      this.mouse.velocityY =
-        (y * this.dpr - this.mouse.y) * this.config.forceStrength;
-      this.mouse.x = x * this.dpr;
-      this.mouse.y = y * this.dpr;
+      const px = x * this.dpr;
+      const py = y * this.dpr;
+      if (this.mouse.firstMove) {
+        this.mouse.x = px;
+        this.mouse.y = py;
+        this.mouse.firstMove = false;
+        return;
+      }
+      this.mouse.velocityX = (px - this.mouse.x) * this.config.forceStrength;
+      this.mouse.velocityY = (py - this.mouse.y) * this.config.forceStrength;
+      this.mouse.x = px;
+      this.mouse.y = py;
       this.mouse.moved = true;
+    };
+
+    const onClick = (x, y) => {
+      const px = x * this.dpr;
+      const py = y * this.dpr;
+      const angle = Math.random() * Math.PI * 2;
+      const force = 15.0;
+      this._splat(px, py, Math.cos(angle) * force, Math.sin(angle) * force);
     };
 
     this._onMouseMove = (e) => onMove(e.clientX, e.clientY);
     this._onTouchMove = (e) => {
-      e.preventDefault();
-      onMove(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches.length > 0) {
+        onMove(e.touches[0].clientX, e.touches[0].clientY);
+      }
     };
+    this._onPointerDown = (e) => onClick(e.clientX, e.clientY);
 
     window.addEventListener("mousemove", this._onMouseMove);
-    window.addEventListener("touchmove", this._onTouchMove, { passive: false });
+    window.addEventListener("touchmove", this._onTouchMove, { passive: true });
+    window.addEventListener("pointerdown", this._onPointerDown);
   }
 
   _pass(material, target) {
@@ -291,6 +322,7 @@ export class FluidSimulation {
     window.removeEventListener("resize", this._onResize);
     window.removeEventListener("mousemove", this._onMouseMove);
     window.removeEventListener("touchmove", this._onTouchMove);
+    window.removeEventListener("pointerdown", this._onPointerDown);
     this.renderer.dispose();
     [this.velocity, this.dye, this.pressure].forEach((rt) => {
       rt.read.dispose();
